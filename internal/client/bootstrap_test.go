@@ -2,6 +2,7 @@ package client
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,12 +13,17 @@ func TestPrepareInitDeploymentKeepsUploadsSeparate(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("test server"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	opts := InitCommandOptions{Host: "test-host", ServerBinPath: binary, PublicKeyB64: "test-public-key"}
-	first, err := prepareInitDeployment(opts)
+	options := InitCommandOptions{
+		Host:          "test-host",
+		ServerBinPath: binary,
+		PublicKeyB64:  "test-public-key",
+		ensure:        true,
+	}
+	first, err := prepareInitDeployment(options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := prepareInitDeployment(opts)
+	second, err := prepareInitDeployment(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,22 +31,25 @@ func TestPrepareInitDeploymentKeepsUploadsSeparate(t *testing.T) {
 		t.Fatal("two deployments share an upload destination")
 	}
 	_, staging, ok := strings.Cut(first.destination, ":")
-	if !ok || !strings.Contains(first.command, staging) {
+	if !ok || !strings.Contains(first.script, staging) {
 		t.Fatal("installer does not use its own upload destination")
 	}
 	sum, err := FileSHA256(binary)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(first.command, sum) {
+	if !strings.Contains(first.script, sum) {
 		t.Fatal("installer does not check the expected local digest")
 	}
-	check := strings.Index(first.command, "sha256sum -c")
-	publish := strings.Index(first.command, "mv -f")
-	if check < 0 || publish <= check {
-		t.Fatal("installer must verify the protected copy before publishing it")
+	check := strings.Index(first.script, "sha256sum -c")
+	runInstaller := strings.Index(first.script, `"$staging_dir/server" install`)
+	if check < 0 || runInstaller <= check {
+		t.Fatal("installer must verify the protected copy before running it")
 	}
-	if !strings.Contains(first.command, "${SUDO_USER:-}") {
+	if !strings.Contains(first.script, "--ensure") {
+		t.Fatal("setup must preserve existing registrations under the server lifecycle lock")
+	}
+	if !strings.Contains(first.script, "${SUDO_USER:-}") {
 		t.Fatal("installer should guard SUDO_USER with :- under set -eu")
 	}
 }
@@ -64,14 +73,44 @@ func TestParseProbeOutputStates(t *testing.T) {
 		t.Fatalf("unexpected running state: %+v", st)
 	}
 
-	incompleteOut := []byte("sudo-helper-platform Linux x86_64\nsudo-helper-state incomplete\n")
-	if _, err := parseProbeOutput(incompleteOut); err == nil {
-		t.Fatal("expected error for incomplete installation")
+	incompleteOutput := []byte(`sudo-helper-platform Linux x86_64
+sudo-helper-state incomplete
+sudo-helper-config
+{"clients":{"default":{"public_key_b64":"registered-public-key"}}}
+`)
+	incomplete, err := parseProbeOutput(incompleteOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if incomplete.Installed || incomplete.Running || incomplete.Clients["default"].PublicKeyB64 != "registered-public-key" {
+		t.Fatalf("incomplete setup lost the existing registration: %+v", incomplete)
 	}
 }
 
 func TestBundledServerBinaryRejectsUnsupportedPlatform(t *testing.T) {
 	if _, err := BundledServerBinary("Darwin arm64"); err == nil {
 		t.Fatal("expected error for unsupported non-Linux platform")
+	}
+}
+
+func TestPortableRemoteScript(t *testing.T) {
+	const script = `target='SSH demo'
+printf '%s\n' "$target"`
+	shells := []string{"/bin/sh"}
+	if loginShell, err := exec.LookPath("tcsh"); err == nil {
+		shells = append(shells, loginShell)
+	}
+
+	for _, shell := range shells {
+		t.Run(filepath.Base(shell), func(t *testing.T) {
+			command := exec.Command(shell, "-c", portableRemoteScript(script))
+			output, err := command.CombinedOutput()
+			if err != nil {
+				t.Fatalf("run remote script with %s: %v (%s)", shell, err, output)
+			}
+			if string(output) != "SSH demo\n" {
+				t.Fatalf("unexpected remote script output: %q", output)
+			}
+		})
 	}
 }

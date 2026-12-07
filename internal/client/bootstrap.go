@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -23,13 +24,13 @@ type InitCommandOptions struct {
 	KeyID         string
 	PublicKeyB64  string
 	TTL           string
-	firstInstall  bool
+	ensure        bool
 }
 
 type initDeployment struct {
 	binary      string
 	destination string
-	command     string
+	script      string
 }
 
 // FileSHA256 computes lowercase hex SHA-256 of a local file.
@@ -53,9 +54,12 @@ func BuildInitCommands(opts InitCommandOptions) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	scpCmd := fmt.Sprintf("scp -- %s %s", shellSingleQuote(deploy.binary), shellSingleQuote(deploy.destination))
-	sshCmd := fmt.Sprintf("ssh -t -- %s %s", shellSingleQuote(opts.Host), shellSingleQuote(deploy.command))
-	return scpCmd, sshCmd, nil
+	copyCommand := fmt.Sprintf("scp -- %s %s", shellSingleQuote(deploy.binary), shellSingleQuote(deploy.destination))
+	// Keep the generated command readable. The normal setup path wraps the same
+	// script for transport through non-POSIX login shells.
+	remoteCommand := "/bin/sh -c " + shellSingleQuote(deploy.script)
+	installCommand := fmt.Sprintf("ssh -t -- %s %s", shellSingleQuote(opts.Host), shellSingleQuote(remoteCommand))
+	return copyCommand, installCommand, nil
 }
 
 func checkSetupHost(host string) error {
@@ -92,48 +96,45 @@ func prepareInitDeployment(opts InitCommandOptions) (initDeployment, error) {
 
 	staging := "/tmp/sudo-helper-server-" + rand.Text() + ".staging"
 
-	// Serialize publication and configuration updates under the root-owned install directory.
-	// The uploaded file is copied into that directory before checking the expected digest.
-	firstInstallGuard := ""
-	if opts.firstInstall {
-		firstInstallGuard = `if [ -e /opt/sudo-helper/etc/config.json ] || [ -e /opt/sudo-helper/etc/manifest.json ]; then
-    printf '%s\n' 'Server appeared during setup. Rerun setup to use the existing installation.' >&2
-    exit 1
-fi`
+	ensureFlag := ""
+	if opts.ensure {
+		ensureFlag = " --ensure"
 	}
+
+	// Execute the verified upload from a root-only directory. The new installer
+	// holds the lifecycle lock before it stops or replaces an installed server.
 	inner := fmt.Sprintf(`set -eu
-install -d -o root -g root -m 0755 /opt/sudo-helper/bin
-lock=/opt/sudo-helper/.deploy-lock
-mkdir -m 0700 "$lock"
-trap 'rm -f "$lock/server"; rmdir "$lock"' EXIT
+if [ ! -d /opt ]; then
+    install -d -o root -g root -m 0755 /opt
+fi
+staging_dir=$(mktemp -d /opt/.sudo-helper-deploy.XXXXXX)
+trap 'rm -f "$staging_dir/server"; rmdir "$staging_dir"' EXIT
 trap 'exit 1' HUP INT TERM
-%s
-install -o root -g root -m 0755 %s "$lock/server"
-printf '%%s  %%s\n' %s "$lock/server" | sha256sum -c -
-mv -f "$lock/server" /opt/sudo-helper/bin/sudo-helper-server
-/opt/sudo-helper/bin/sudo-helper-server install --user "${SUDO_USER:-}" --server-id %s --key-id %s --pubkey %s --up --ttl %s`,
-		firstInstallGuard,
+install -o root -g root -m 0700 %s "$staging_dir/server"
+printf '%%s  %%s\n' %s "$staging_dir/server" | sha256sum -c -
+"$staging_dir/server" install --user "${SUDO_USER:-}" --server-id %s --key-id %s --pubkey %s --up --ttl %s%s`,
 		shellSingleQuote(staging),
 		shellSingleQuote(sum),
 		shellSingleQuote(opts.ServerID),
 		shellSingleQuote(opts.KeyID),
 		shellSingleQuote(opts.PublicKeyB64),
 		shellSingleQuote(opts.TTL),
+		ensureFlag,
 	)
 
-	remote := "trap " + shellSingleQuote("rm -f "+shellSingleQuote(staging)) + " EXIT\n" +
+	remoteScript := "trap " + shellSingleQuote("rm -f "+shellSingleQuote(staging)) + " EXIT\n" +
 		"trap 'exit 1' HUP INT TERM\n" +
 		"sudo /bin/sh -c " + shellSingleQuote(inner)
 	return initDeployment{
 		binary:      binary,
 		destination: opts.Host + ":" + staging,
-		command:     "/bin/sh -c " + shellSingleQuote(remote),
+		script:      remoteScript,
 	}, nil
 }
 
 // Deploy uploads the selected server and hands the sudo prompt directly to the operator's terminal.
 func Deploy(ctx context.Context, opts InitCommandOptions) error {
-	opts.firstInstall = true
+	opts.ensure = true
 	deploy, err := prepareInitDeployment(opts)
 	if err != nil {
 		return err
@@ -147,7 +148,7 @@ func Deploy(ctx context.Context, opts InitCommandOptions) error {
 	}
 
 	fmt.Fprintln(os.Stderr, "Enter the remote sudo password in this terminal when prompted.")
-	install := exec.CommandContext(ctx, "ssh", "-t", "--", opts.Host, deploy.command)
+	install := exec.CommandContext(ctx, "ssh", "-t", "--", opts.Host, portableRemoteScript(deploy.script))
 	install.Stdin, install.Stdout, install.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := install.Run(); err != nil {
 		return fmt.Errorf("install and start server: %w", err)
@@ -173,24 +174,27 @@ func ProbeInstallation(ctx context.Context, host string) (Installation, error) {
 	if err := checkSetupHost(host); err != nil {
 		return state, err
 	}
-	probe := exec.CommandContext(ctx, "ssh", "-T", "--", host,
-		`printf 'sudo-helper-platform %s %s\n' "$(uname -s)" "$(uname -m)"
+	const probeScript = `printf 'sudo-helper-platform %s %s\n' "$(uname -s)" "$(uname -m)"
 bin=/opt/sudo-helper/bin/sudo-helper-server
 config=/opt/sudo-helper/etc/config.json
 manifest=/opt/sudo-helper/etc/manifest.json
 if [ -x "$bin" ] && [ -r "$config" ] && [ -r "$manifest" ]; then
-	if "$bin" status >/dev/null 2>&1; then
-		printf 'sudo-helper-state running\n'
-	else
-		printf 'sudo-helper-state stopped\n'
-	fi
-	printf 'sudo-helper-config\n'
-	cat "$config"
-elif [ -e "$config" ] || [ -e "$manifest" ]; then
-	printf 'sudo-helper-state incomplete\n'
+    if "$bin" status >/dev/null 2>&1; then
+        printf 'sudo-helper-state running\n'
+    else
+        printf 'sudo-helper-state stopped\n'
+    fi
+elif [ -e "$bin" ] || [ -e "$config" ] || [ -e "$manifest" ]; then
+    printf 'sudo-helper-state incomplete\n'
 else
-	printf 'sudo-helper-state missing\n'
-fi`)
+    printf 'sudo-helper-state missing\n'
+fi
+if [ -e "$config" ]; then
+    printf 'sudo-helper-config\n'
+    cat "$config"
+fi`
+	probe := exec.CommandContext(ctx, "ssh", "-T", "-o", "ConnectTimeout=10", "--", host,
+		portableRemoteScript(probeScript))
 	probe.Stderr = os.Stderr
 	out, err := probe.Output()
 	if err != nil {
@@ -216,21 +220,33 @@ func parseProbeOutput(out []byte) (Installation, error) {
 	case "missing":
 		return state, nil
 	case "running", "stopped":
-		var registration struct {
-			Clients map[string]installedClient `json:"clients"`
-		}
-		if err := json.Unmarshal([]byte(config), &registration); err != nil {
-			return state, fmt.Errorf("read remote client registration: %w", err)
-		}
 		state.Installed = true
 		state.Running = status == "running"
-		state.Clients = registration.Clients
-		return state, nil
 	case "incomplete":
-		return state, fmt.Errorf("remote installation is incomplete; review the existing files under /opt/sudo-helper before repairing it")
+		// A verified installer can finish publishing the missing files.
 	default:
 		return state, fmt.Errorf("remote did not return an installation status")
 	}
+
+	if config == "" && !state.Installed {
+		return state, nil
+	}
+	var registration struct {
+		Clients map[string]installedClient `json:"clients"`
+	}
+	if err := json.Unmarshal([]byte(config), &registration); err != nil {
+		return state, fmt.Errorf("read remote client registration: %w", err)
+	}
+	state.Clients = registration.Clients
+	return state, nil
+}
+
+// Keep the command sent through the login shell on a single line. In
+// particular, tcsh rejects literal line breaks inside a quoted argument.
+func portableRemoteScript(script string) string {
+	const interpreter = `script=$(printf %s "$1" | base64 -d) || exit 1; exec /bin/sh -c "$script"`
+	encoded := base64.StdEncoding.EncodeToString([]byte(script))
+	return "/bin/sh -c " + shellSingleQuote(interpreter) + " sh " + encoded
 }
 
 // BundledServerBinary selects the packaged binary for a detected Linux platform.

@@ -228,10 +228,7 @@ func VerifyInstalledRootLayout(installRoot string) error {
 	if installRoot == "" {
 		installRoot = DefaultInstallRoot
 	}
-	binDir := filepath.Join(installRoot, "bin")
-	binPath := filepath.Join(binDir, "sudo-helper-server")
-	etcDir := filepath.Join(installRoot, "etc")
-	cfgPath := filepath.Join(etcDir, "config.json")
+	binPath := filepath.Join(installRoot, "bin", "sudo-helper-server")
 
 	exePath, err := os.Executable()
 	if err != nil {
@@ -243,17 +240,22 @@ func VerifyInstalledRootLayout(installRoot string) error {
 	if filepath.Clean(exePath) != filepath.Clean(binPath) {
 		return fmt.Errorf("refusing to run up from %s; must run from %s", exePath, binPath)
 	}
-	for _, check := range []struct {
-		p   string
-		dir bool
-	}{
-		{installRoot, true},
-		{binDir, true},
-		{binPath, false},
-		{etcDir, true},
-		{cfgPath, false},
+	return verifyInstalledFiles(installRoot)
+}
+
+func verifyInstalledFiles(installRoot string) error {
+	binDir := filepath.Join(installRoot, "bin")
+	configDir := filepath.Join(installRoot, "etc")
+	for _, directory := range []string{installRoot, binDir, configDir} {
+		if err := VerifyRootOwned(directory, true); err != nil {
+			return err
+		}
+	}
+	for _, file := range []string{
+		filepath.Join(binDir, "sudo-helper-server"),
+		filepath.Join(configDir, "config.json"),
 	} {
-		if err := VerifyRootOwned(check.p, check.dir); err != nil {
+		if err := VerifyRootOwned(file, false); err != nil {
 			return err
 		}
 	}
@@ -274,14 +276,49 @@ func lockInstallation(installRoot string) (*os.File, error) {
 	return dir, nil
 }
 
+// The parent directory persists across uninstall and reinstall. Locking it
+// serializes lifecycle operations even before an installation directory exists.
+func lockLifecycle(installRoot string) (*os.File, error) {
+	parent := filepath.Dir(installRoot)
+	if err := VerifyRootOwned(parent, true); err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		lock, err := lockInstallation(parent)
+		if err == nil {
+			return lock, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) || !time.Now().Before(deadline) {
+			return nil, fmt.Errorf("lock server lifecycle: %w", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // StartDaemon returns the current socket or starts a single daemon and waits for readiness.
 func StartDaemon(installRoot string, ttl, idle time.Duration) (string, error) {
-	if err := VerifyInstalledRootLayout(installRoot); err != nil {
-		return "", err
-	}
 	if installRoot == "" {
 		installRoot = DefaultInstallRoot
 	}
+	if err := VerifyInstalledRootLayout(installRoot); err != nil {
+		return "", err
+	}
+	lifecycleLock, err := lockLifecycle(installRoot)
+	if err != nil {
+		return "", err
+	}
+	defer lifecycleLock.Close()
+
+	return startDaemon(installRoot, ttl, idle)
+}
+
+// startDaemon is called while the lifecycle lock is held.
+func startDaemon(installRoot string, ttl, idle time.Duration) (string, error) {
+	if err := verifyInstalledFiles(installRoot); err != nil {
+		return "", err
+	}
+
 	deadline := time.Now().Add(8 * time.Second)
 	var lock *os.File
 	for {
@@ -704,6 +741,20 @@ func StopDaemon(installRoot string) error {
 	if installRoot == "" {
 		installRoot = DefaultInstallRoot
 	}
+	if os.Geteuid() != 0 {
+		return errors.New("must run as root (use sudo)")
+	}
+	lifecycleLock, err := lockLifecycle(installRoot)
+	if err != nil {
+		return err
+	}
+	defer lifecycleLock.Close()
+
+	return stopDaemon(installRoot)
+}
+
+// stopDaemon is called while the lifecycle lock is held.
+func stopDaemon(installRoot string) error {
 	runtimeDir := ResolveRuntimeDir(installRoot, false)
 	if err := VerifyRootOwned(runtimeDir, true); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -728,7 +779,9 @@ func StopDaemon(installRoot string) error {
 	if err != nil {
 		return fmt.Errorf("verify daemon process: %w", err)
 	}
-	if filepath.Clean(exe) != filepath.Join(installRoot, "bin", "sudo-helper-server") {
+	// An older installer could replace the binary before stopping the daemon.
+	executablePath := strings.TrimSuffix(exe, " (deleted)")
+	if filepath.Clean(executablePath) != filepath.Join(installRoot, "bin", "sudo-helper-server") {
 		return fmt.Errorf("daemon PID %d does not refer to this installation", status.PID)
 	}
 	if err := proc.Signal(syscall.SIGTERM); err != nil {

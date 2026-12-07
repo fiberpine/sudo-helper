@@ -5,86 +5,93 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"io"
+	"fmt"
+	"os"
 	"os/exec"
-	"sync"
+	"syscall"
+	"time"
 
 	"github.com/yuxiandu/sudo-helper/pkg/protocol"
 )
 
-const streamChunkBytes = 32 * 1024
+const (
+	streamChunkBytes   = 32 * 1024
+	outputDrainTimeout = time.Second
+)
 
-// Execute runs req.Program directly via execve (no shell) with a sanitized environment
-// and streams stdout/stderr chunks back over out.
-func Execute(ctx context.Context, req *protocol.HelloReq, stdinData []byte, out *protocol.NDJSONWriter) int {
-	cmd := exec.CommandContext(ctx, req.Program, req.Args...)
-	cmd.Env = []string{
+// Execute runs the approved argument vector directly and streams its output.
+func Execute(ctx context.Context, request *protocol.HelloReq, stdinData []byte, output *protocol.NDJSONWriter) int {
+	command := exec.CommandContext(ctx, request.Program, request.Args...)
+	command.Env = []string{
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"LANG=C.UTF-8",
 		"TERM=xterm-256color",
 		"HOME=/root",
 	}
-	if req.Cwd != "" {
-		cmd.Dir = req.Cwd
-	}
+	command.Dir = request.Cwd
 	if len(stdinData) > 0 {
-		cmd.Stdin = bytes.NewReader(stdinData)
+		command.Stdin = bytes.NewReader(stdinData)
 	}
 
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = out.Write(protocol.ErrorMsg{Type: protocol.TypeError, Code: protocol.ErrExecFailed, Message: err.Error()})
-		return 1
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	command.Cancel = func() error {
+		err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
 	}
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		_ = out.Write(protocol.ErrorMsg{Type: protocol.TypeError, Code: protocol.ErrExecFailed, Message: err.Error()})
-		return 1
-	}
+	command.WaitDelay = outputDrainTimeout
+	command.Stdout = commandStream{messageType: protocol.TypeStdout, output: output}
+	command.Stderr = commandStream{messageType: protocol.TypeStderr, output: output}
 
-	if err := cmd.Start(); err != nil {
-		_ = out.Write(protocol.ErrorMsg{Type: protocol.TypeError, Code: protocol.ErrExecFailed, Message: err.Error()})
+	if err := command.Start(); err != nil {
+		writeExecutionError(output, err)
 		return 127
 	}
 
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		streamOutput(protocol.TypeStdout, stdoutPipe, out)
-	}()
-	go func() {
-		defer wg.Done()
-		streamOutput(protocol.TypeStderr, stderrPipe, out)
-	}()
-	wg.Wait()
-
-	err = cmd.Wait()
 	exitCode := 0
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else {
-			exitCode = 1
+	if err := command.Wait(); err != nil {
+		var exitError *exec.ExitError
+		if !errors.As(err, &exitError) {
+			writeExecutionError(output, err)
+			return 1
+		}
+		exitCode = exitError.ExitCode()
+		if status, ok := exitError.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			exitCode = 128 + int(status.Signal())
 		}
 	}
-	_ = out.Write(protocol.ExitMsg{Type: protocol.TypeExit, Code: exitCode})
+
+	_ = output.Write(protocol.ExitMsg{Type: protocol.TypeExit, Code: exitCode})
 	return exitCode
 }
 
-func streamOutput(msgType string, r io.Reader, out *protocol.NDJSONWriter) {
-	buf := make([]byte, streamChunkBytes)
-	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			_ = out.Write(protocol.StreamMsg{
-				Type:    msgType,
-				DataB64: base64.StdEncoding.EncodeToString(buf[:n]),
-			})
-		}
+func writeExecutionError(output *protocol.NDJSONWriter, err error) {
+	_ = output.Write(protocol.ErrorMsg{
+		Type:    protocol.TypeError,
+		Code:    protocol.ErrExecFailed,
+		Message: err.Error(),
+	})
+}
+
+type commandStream struct {
+	messageType string
+	output      *protocol.NDJSONWriter
+}
+
+func (stream commandStream) Write(data []byte) (int, error) {
+	written := 0
+	for written < len(data) {
+		end := min(written+streamChunkBytes, len(data))
+		err := stream.output.Write(protocol.StreamMsg{
+			Type:    stream.messageType,
+			DataB64: base64.StdEncoding.EncodeToString(data[written:end]),
+		})
 		if err != nil {
-			break
+			return written, fmt.Errorf("send command output: %w", err)
 		}
+		written = end
 	}
+	return written, nil
 }

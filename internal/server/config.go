@@ -65,22 +65,6 @@ func LoadConfig(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// SaveConfig writes Config atomically with mode 0644.
-func SaveConfig(path string, cfg *Config) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
 // VerifyRootOwned ensures path is not a symlink, is owned by uid 0, and is not group/world writable.
 func VerifyRootOwned(path string, expectDir bool) error {
 	info, err := os.Lstat(path)

@@ -16,8 +16,12 @@ Use the bundled CLI for operations that require root on an SSH-configured Linux 
    "$skill_dir/bin/sudo-helper" run "$ssh_host" -- /usr/bin/id -u
    ```
 
+   The CLI opens a local approval prompt. Use a command runner with access to the user's desktop. If it is sandboxed, request its normal permission to launch desktop UI. That permission only opens the local prompt. The user still approves the remote command there. When desktop access is unavailable, give the user the command to run on their own device. See [desktop approval](references/setup.md#desktop-approval) for platform-specific details.
+
+   If the runner returns a background session ID, keep polling that same session while the user decides.
+
    For commands that read stdin, pipe the input into the CLI and place `--stdin` before the host. The approval prompt shows a preview of the input.
-3. Report the output and exit code. If the user cancels (exit 130), stop and report the cancellation.
+3. Report the output and exit code. Report cancellation when the CLI says `approval cancelled before execution`. A remote command can also exit with status 130 after running. If the runner loses the session, report that the result is unknown and wait for the user before retrying.
 
 ## Install or start the remote server
 

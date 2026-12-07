@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <Security/Security.h>
+#include "approval-signing.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,7 @@ static void printUsage(void) {
             "Usage:\n"
             "  sudo-helper-touchid --check\n"
             "  sudo-helper-touchid --store-secret --account <id>\n"
-            "  sudo-helper-touchid --approve --account <id> --reason <text> [--detail-b64 <b64>]\n");
+            "  sudo-helper-touchid --sign < request.json\n");
 }
 
 static int storeSecret(NSString *account) {
@@ -38,8 +39,6 @@ static int storeSecret(NSString *account) {
         (__bridge id)kSecAttrService : kServiceName,
         (__bridge id)kSecAttrAccount : account,
     };
-    SecItemDelete((__bridge CFDictionaryRef)query);
-
     NSDictionary *attrs = @{
         (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
         (__bridge id)kSecAttrService : kServiceName,
@@ -47,9 +46,13 @@ static int storeSecret(NSString *account) {
         (__bridge id)kSecAttrAccessible : (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         (__bridge id)kSecValueData : secretData,
     };
-    OSStatus st = SecItemAdd((__bridge CFDictionaryRef)attrs, NULL);
-    if (st != errSecSuccess) {
-        fprintf(stderr, "SecItemAdd failed: %d\n", (int)st);
+    OSStatus status = SecItemAdd((__bridge CFDictionaryRef)attrs, NULL);
+    if (status == errSecDuplicateItem) {
+        NSDictionary *update = @{(__bridge id)kSecValueData : secretData};
+        status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)update);
+    }
+    if (status != errSecSuccess) {
+        fprintf(stderr, "Could not store the Keychain secret: %d\n", (int)status);
         return 1;
     }
     return 0;
@@ -99,21 +102,6 @@ static NSString *reviewLabel(NSString *english, NSString *chinese) {
 
 static NSString *reviewString(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
-}
-
-static NSDictionary *reviewRequest(NSString *detail) {
-    id request = [NSJSONSerialization JSONObjectWithData:[detail dataUsingEncoding:NSUTF8StringEncoding]
-                                                options:0 error:NULL];
-    if (![request isKindOfClass:NSDictionary.class] ||
-        !reviewString(request[@"host"]) || !reviewString(request[@"server_id"]) ||
-        !reviewString(request[@"cwd"]) || !reviewString(request[@"program"]) ||
-        ![request[@"args"] isKindOfClass:NSArray.class]) {
-        return nil;
-    }
-    for (id arg in request[@"args"]) {
-        if (!reviewString(arg)) return nil;
-    }
-    return request;
 }
 
 static NSTextField *reviewField(NSString *title, NSFont *font, NSColor *color) {
@@ -273,13 +261,6 @@ static NSView *reviewCodeCard(NSString *heading, NSString *value, BOOL command, 
     return reviewBox(group, NSColor.windowBackgroundColor, 12, YES);
 }
 
-static NSString *reviewCommand(NSDictionary *request) {
-    NSString *line = reviewString(request[@"command"]);
-    if (line != nil) return line;
-    NSArray<NSString *> *words = [@[request[@"program"]] arrayByAddingObjectsFromArray:request[@"args"]];
-    return [words componentsJoinedByString:@" "];
-}
-
 static NSView *reviewInput(NSDictionary *request, CGFloat width) {
     id byteCount = request[@"stdin_bytes"];
     if (![byteCount isKindOfClass:NSNumber.class] || [byteCount unsignedLongLongValue] == 0) {
@@ -289,38 +270,39 @@ static NSView *reviewInput(NSDictionary *request, CGFloat width) {
     NSString *input = reviewString(request[@"stdin_preview"]) ?: @"";
     NSString *note = reviewString(request[@"stdin_note"]);
     if (note.length > 0) {
-        if (input.length > 0 && ![input hasSuffix:@"\n"]) input = [input stringByAppendingString:@"\n"];
+        if (input.length > 0 && ![input hasSuffix:@"\n"]) {
+            input = [input stringByAppendingString:@"\n"];
+        }
         input = [input stringByAppendingString:note];
         NSString *digest = reviewString(request[@"stdin_sha256"]);
-        if (digest.length > 0) input = [input stringByAppendingFormat:@"\nSHA-256  %@", digest];
+        if (digest.length > 0) {
+            input = [input stringByAppendingFormat:@"\nSHA-256  %@", digest];
+        }
     }
     NSString *heading = [NSString stringWithFormat:reviewLabel(@"Standard Input · %@ bytes", @"标准输入 · %@ 字节"), byteCount];
     return reviewCodeCard(heading, input, NO, width);
 }
 
-static NSStackView *reviewBody(NSString *detail, CGFloat width) {
-    NSDictionary *request = reviewRequest(detail);
+static NSStackView *reviewBody(NSDictionary *request, CGFloat width) {
     NSString *heading = reviewLabel(@"Command", @"命令");
-    NSMutableArray<NSView *> *parts = [NSMutableArray arrayWithArray:@[reviewHeader(width), reviewSeparator(width)]];
-    if (request != nil) {
-        [parts addObjectsFromArray:@[
-            reviewGrid(request, width), reviewSeparator(width),
-            reviewCodeCard(heading, reviewCommand(request), YES, width),
-            reviewInput(request, width),
-        ]];
-    } else {
-        [parts addObject:reviewCodeCard(heading, detail, YES, width)];
-    }
+    NSArray<NSView *> *parts = @[
+        reviewHeader(width),
+        reviewSeparator(width),
+        reviewGrid(request, width),
+        reviewSeparator(width),
+        reviewCodeCard(heading, request[@"command"], YES, width),
+        reviewInput(request, width),
+    ];
     return reviewStack(parts, NSUserInterfaceLayoutOrientationVertical, 13);
 }
 
-static BOOL showDetailPreview(NSString *detailText) {
+static BOOL showDetailPreview(NSDictionary *review) {
     NSApplication *app = [NSApplication sharedApplication];
     [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
 
     const CGFloat width = 580;
     const CGFloat margin = 26;
-    NSStackView *body = reviewBody(detailText, width - 2 * margin);
+    NSStackView *body = reviewBody(review, width - 2 * margin);
     body.edgeInsets = NSEdgeInsetsMake(18, margin, 15, margin);
 
     CommandReviewPanel *panel = [[CommandReviewPanel alloc]
@@ -367,57 +349,45 @@ static BOOL showDetailPreview(NSString *detailText) {
     return response == NSModalResponseOK;
 }
 
-static int approveAndFetchSecret(NSString *account, NSString *reason, NSString *detailB64) {
-    if (detailB64 && [detailB64 length] > 0) {
-        NSData *decoded = [[NSData alloc] initWithBase64EncodedString:detailB64 options:0];
-        if (!decoded) {
-            fprintf(stderr, "invalid detail-b64\n");
-            return 1;
-        }
-        NSString *detailText = [[NSString alloc] initWithData:decoded encoding:NSUTF8StringEncoding];
-        if (!detailText) {
-            detailText = @"<non-utf8 detail>";
-        }
-        if (!showDetailPreview(detailText)) {
-            return 130;
-        }
-    }
-
-    LAContext *ctx = [[LAContext alloc] init];
-    NSError *authErr = nil;
-    if (![ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&authErr]) {
+static int authenticateOwner(NSString *reason) {
+    LAContext *context = [[LAContext alloc] init];
+    NSError *availabilityError = nil;
+    if (![context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&availabilityError]) {
         fprintf(stderr, "LocalAuthentication unavailable: %s\n",
-                authErr ? [[authErr localizedDescription] UTF8String] : "unknown");
+                availabilityError.localizedDescription.UTF8String ?: "unknown");
         return 1;
     }
 
-    __block BOOL done = NO;
-    __block BOOL ok = NO;
-    __block NSError *evalErr = nil;
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    __block BOOL authenticated = NO;
+    __block NSError *authenticationError = nil;
+    [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication
+            localizedReason:reason
+                      reply:^(BOOL success, NSError *error) {
+                          authenticated = success;
+                          authenticationError = error;
+                          dispatch_semaphore_signal(finished);
+                      }];
 
-    [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthentication
-        localizedReason:reason
-                  reply:^(BOOL success, NSError *error) {
-                      ok = success;
-                      evalErr = error;
-                      done = YES;
-                  }];
-
-    while (!done) {
+    while (dispatch_semaphore_wait(finished, DISPATCH_TIME_NOW) != 0) {
         [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
                                  beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
     }
 
-    if (!ok) {
-        if (evalErr && ([evalErr code] == LAErrorUserCancel || [evalErr code] == LAErrorSystemCancel ||
-                        [evalErr code] == LAErrorAppCancel)) {
-            return 130;
-        }
-        fprintf(stderr, "Touch ID / authentication failed: %s\n",
-                evalErr ? [[evalErr localizedDescription] UTF8String] : "denied");
+    if (authenticated) {
+        return 0;
+    }
+    if ([authenticationError.domain isEqualToString:LAErrorDomain] &&
+        authenticationError.code == LAErrorUserCancel) {
         return 130;
     }
 
+    fprintf(stderr, "Local authentication failed: %s\n",
+            authenticationError.localizedDescription.UTF8String ?: "denied");
+    return 1;
+}
+
+static NSData *loadWrappingSecret(NSString *account) {
     NSDictionary *query = @{
         (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
         (__bridge id)kSecAttrService : kServiceName,
@@ -426,61 +396,102 @@ static int approveAndFetchSecret(NSString *account, NSString *reason, NSString *
         (__bridge id)kSecMatchLimit : (__bridge id)kSecMatchLimitOne,
     };
     CFTypeRef result = NULL;
-    OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
-    if (st != errSecSuccess || !result) {
-        fprintf(stderr, "SecItemCopyMatching failed: %d (run 'sudo-helper keygen' first)\n", (int)st);
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (status != errSecSuccess || result == NULL) {
+        fprintf(stderr, "Could not read the Keychain secret: %d\n", (int)status);
+        return nil;
+    }
+    return (__bridge_transfer NSData *)result;
+}
+
+static NSData *readSigningRequest(void) {
+    const NSUInteger maximumRequestSize = 5 * 1024 * 1024;
+    NSFileHandle *standardInput = NSFileHandle.fileHandleWithStandardInput;
+    NSMutableData *request = [NSMutableData data];
+    while (request.length <= maximumRequestSize) {
+        NSData *chunk = [standardInput readDataOfLength:64 * 1024];
+        if (chunk.length == 0) {
+            return [request copy];
+        }
+        [request appendData:chunk];
+    }
+    fprintf(stderr, "Signing request exceeds the maximum size\n");
+    return nil;
+}
+
+static NSString *takeSigningResult(SigningResult result) {
+    NSString *value = nil;
+    if (result.error_message != NULL) {
+        fprintf(stderr, "%s\n", result.error_message);
+    } else if (result.value != NULL) {
+        value = [NSString stringWithUTF8String:result.value];
+    }
+    free(result.error_message);
+    free(result.value);
+    return value;
+}
+
+static int reviewAndSign(void) {
+    NSData *request = readSigningRequest();
+    if (request == nil) {
         return 1;
     }
-    NSData *data = (__bridge_transfer NSData *)result;
-    fwrite([data bytes], 1, [data length], stdout);
-    fwrite("\n", 1, 1, stdout);
-    fflush(stdout);
-    return 0;
+    NSString *display = takeSigningResult(PrepareApproval((char *)request.bytes, request.length));
+    if (display == nil) {
+        return 1;
+    }
+
+    NSDictionary *approval = [NSJSONSerialization JSONObjectWithData:[display dataUsingEncoding:NSUTF8StringEncoding]
+                                                             options:0
+                                                               error:NULL];
+    if (![approval isKindOfClass:NSDictionary.class]) {
+        return 1;
+    }
+    if (!showDetailPreview(approval[@"review"])) {
+        return 130;
+    }
+
+    int authStatus = authenticateOwner(approval[@"reason"]);
+    if (authStatus != 0) {
+        return authStatus;
+    }
+
+    NSData *secret = loadWrappingSecret(approval[@"account"]);
+    if (secret == nil) {
+        return 1;
+    }
+    NSString *signature = takeSigningResult(SignApproval((char *)request.bytes, request.length,
+                                                        (char *)secret.bytes, secret.length));
+    if (signature == nil) {
+        return 1;
+    }
+    return printf("%s\n", signature.UTF8String) < 0 ? 1 : 0;
+}
+
+static int checkOwnerAuthentication(void) {
+    LAContext *context = [[LAContext alloc] init];
+    BOOL biometricsAvailable = [context canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:NULL];
+    BOOL ownerAuthenticationAvailable = [context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:NULL];
+    printf("touchid_biometrics=%s owner_auth=%s\n",
+           biometricsAvailable ? "yes" : "no", ownerAuthenticationAvailable ? "yes" : "no");
+    return ownerAuthenticationAvailable ? 0 : 1;
 }
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        BOOL checkMode = NO;
-        BOOL storeMode = NO;
-        BOOL approveMode = NO;
-        NSString *account = @"default";
-        NSString *reason = @"Approve sudo-helper remote command";
-        NSString *detailB64 = nil;
-
-        for (int i = 1; i < argc; i++) {
-            NSString *arg = [NSString stringWithUTF8String:argv[i]];
-            if ([arg isEqualToString:@"--check"]) {
-                checkMode = YES;
-            } else if ([arg isEqualToString:@"--store-secret"]) {
-                storeMode = YES;
-            } else if ([arg isEqualToString:@"--approve"]) {
-                approveMode = YES;
-            } else if ([arg isEqualToString:@"--account"] && i + 1 < argc) {
-                account = [NSString stringWithUTF8String:argv[++i]];
-            } else if ([arg isEqualToString:@"--reason"] && i + 1 < argc) {
-                reason = [NSString stringWithUTF8String:argv[++i]];
-            } else if ([arg isEqualToString:@"--detail-b64"] && i + 1 < argc) {
-                detailB64 = [NSString stringWithUTF8String:argv[++i]];
-            } else {
-                printUsage();
-                return 2;
+        if (argc == 2 && strcmp(argv[1], "--check") == 0) {
+            return checkOwnerAuthentication();
+        }
+        if (argc == 2 && strcmp(argv[1], "--sign") == 0) {
+            return reviewAndSign();
+        }
+        if (argc == 4 && strcmp(argv[1], "--store-secret") == 0 && strcmp(argv[2], "--account") == 0) {
+            NSString *account = [NSString stringWithUTF8String:argv[3]];
+            if (account.length > 0) {
+                return storeSecret(account);
             }
         }
 
-        if (checkMode) {
-            LAContext *ctx = [[LAContext alloc] init];
-            NSError *err = nil;
-            BOOL bio = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&err];
-            BOOL any = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&err];
-            printf("touchid_biometrics=%s owner_auth=%s\n", bio ? "yes" : "no", any ? "yes" : "no");
-            return any ? 0 : 1;
-        }
-        if (storeMode) {
-            return storeSecret(account);
-        }
-        if (approveMode) {
-            return approveAndFetchSecret(account, reason, detailB64);
-        }
         printUsage();
         return 2;
     }

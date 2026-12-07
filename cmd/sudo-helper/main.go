@@ -195,7 +195,7 @@ func setup(ctx context.Context, host, keyID string, ttl time.Duration) error {
 
 	s := signer.NewPlatformSigner()
 	pub, err := s.PublicKeyB64(keyID)
-	if state.Installed {
+	if state.Installed || state.Clients != nil {
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			return fmt.Errorf("the server is installed on %s, but no local key %q exists (pass --key-id for a registered key or re-install)", host, keyID)
@@ -208,7 +208,9 @@ func setup(ctx context.Context, host, keyID string, ttl time.Duration) error {
 			fmt.Printf("sudo-helper-server is already running on %s\n", host)
 			return nil
 		}
-		return client.StartInstalled(ctx, host, ttl)
+		if state.Installed {
+			return client.StartInstalled(ctx, host, ttl)
+		}
 	}
 
 	serverBin, binErr := client.BundledServerBinary(state.Platform)
@@ -282,18 +284,26 @@ func cmdRun(args []string) {
 		Stdin:           stdinBytes,
 		RemoteServerBin: *remoteBin,
 		Signer:          signer.NewPlatformSigner(),
+		Progress:        os.Stderr,
 	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
-		printSetupHint(err, host, *remoteBin, *keyID)
-		if errors.Is(err, signer.ErrCancelled) {
-			os.Exit(130)
-		}
+	os.Exit(reportRunResult(code, err, host, *remoteBin, *keyID))
+}
+
+func reportRunResult(code int, err error, host, remoteBin, keyID string) int {
+	switch {
+	case errors.Is(err, signer.ErrCancelled):
+		fmt.Fprintln(os.Stderr, "sudo-helper: approval cancelled before execution")
+		return 130
+	case err != nil:
+		fmt.Fprintln(os.Stderr, err)
+		printSetupHint(err, host, remoteBin, keyID)
 		if code == 0 {
-			code = 1
+			return 1
 		}
+	case code == 130:
+		fmt.Fprintln(os.Stderr, "\nsudo-helper: remote command exited with status 130")
 	}
-	os.Exit(code)
+	return code
 }
 
 func cmdStatus(args []string) {

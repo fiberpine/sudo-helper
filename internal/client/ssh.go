@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/yuxiandu/sudo-helper/internal/client/signer"
 	"github.com/yuxiandu/sudo-helper/pkg/crypto"
@@ -19,6 +20,22 @@ import (
 
 // DefaultRemoteServerBin is the fixed root-owned server path on Linux hosts.
 const DefaultRemoteServerBin = "/opt/sudo-helper/bin/sudo-helper-server"
+
+const challengeTimeout = 20 * time.Second
+
+var errChallengeTimeout = errors.New("timed out waiting for the remote approval challenge")
+
+func openSSHTunnel(ctx context.Context, host, remoteBin string) *exec.Cmd {
+	command := exec.CommandContext(ctx, "ssh",
+		"-T",
+		"-o", "ConnectTimeout=10",
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=2",
+		"--", host, connectCommand(remoteBin),
+	)
+	command.WaitDelay = time.Second
+	return command
+}
 
 func connectCommand(remoteBin string) string {
 	if remoteBin != DefaultRemoteServerBin {
@@ -41,6 +58,7 @@ type RunOptions struct {
 	RemoteServerBin string
 	Stdout          io.Writer
 	Stderr          io.Writer
+	Progress        io.Writer
 	Signer          signer.Signer
 }
 
@@ -68,7 +86,11 @@ func Run(ctx context.Context, opts RunOptions) (int, error) {
 		return 2, fmt.Errorf("stdin exceeds max allowed size (%d bytes)", protocol.MaxStdinBytes)
 	}
 
-	sshCmd := exec.CommandContext(ctx, "ssh", "-T", "--", opts.Host, connectCommand(opts.RemoteServerBin))
+	sshContext, cancelSSH := context.WithCancelCause(ctx)
+	defer cancelSSH(nil)
+
+	writeProgress(opts.Progress, "Connecting to %s…", opts.Host)
+	sshCmd := openSSHTunnel(sshContext, opts.Host, opts.RemoteServerBin)
 	sshIn, err := sshCmd.StdinPipe()
 	if err != nil {
 		return 1, err
@@ -84,10 +106,26 @@ func Run(ctx context.Context, opts RunOptions) (int, error) {
 		return 1, fmt.Errorf("start ssh: %w", err)
 	}
 
-	code, err := RunOverStreams(sshOut, sshIn, opts)
+	challengeTimer := time.AfterFunc(challengeTimeout, func() {
+		cancelSSH(errChallengeTimeout)
+	})
+	defer challengeTimer.Stop()
+
+	code, err := runOverStreams(sshOut, sshIn, opts, func() {
+		challengeTimer.Stop()
+	})
+	if err != nil {
+		shutdownTimer := time.AfterFunc(time.Second, func() {
+			cancelSSH(nil)
+		})
+		defer shutdownTimer.Stop()
+	}
 	_ = sshIn.Close()
 	_ = sshCmd.Wait()
 	if err != nil {
+		if errors.Is(context.Cause(sshContext), errChallengeTimeout) {
+			err = errChallengeTimeout
+		}
 		errText := strings.TrimSpace(sshErrBuf.String())
 		if errText != "" {
 			return code, fmt.Errorf("%w (ssh stderr: %s)", err, errText)
@@ -99,6 +137,10 @@ func Run(ctx context.Context, opts RunOptions) (int, error) {
 
 // RunOverStreams runs the NDJSON handshake over arbitrary streams (also used in tests).
 func RunOverStreams(r io.Reader, w io.Writer, opts RunOptions) (int, error) {
+	return runOverStreams(r, w, opts, func() {})
+}
+
+func runOverStreams(r io.Reader, w io.Writer, opts RunOptions, onChallenge func()) (int, error) {
 	reader := protocol.NewNDJSONReader(r)
 	writer := protocol.NewNDJSONWriter(w)
 
@@ -157,6 +199,9 @@ func RunOverStreams(r io.Reader, w io.Writer, opts RunOptions) (int, error) {
 		return 1, err
 	}
 
+	onChallenge()
+	writeProgress(opts.Progress, "Waiting for local approval on this device…")
+
 	sig, err := opts.Signer.ApproveAndSign(signer.ApprovalRequest{
 		Host:        opts.Host,
 		ServerID:    ch.ServerID,
@@ -173,6 +218,8 @@ func RunOverStreams(r io.Reader, w io.Writer, opts RunOptions) (int, error) {
 		}
 		return 1, err
 	}
+
+	writeProgress(opts.Progress, "Approval received. Sending the command to %s…", opts.Host)
 
 	execReq := protocol.ExecReq{
 		Type:      protocol.TypeExec,
@@ -222,7 +269,7 @@ func QueryRemoteStatus(ctx context.Context, host, remoteBin string) (*protocol.S
 	if remoteBin == "" {
 		remoteBin = DefaultRemoteServerBin
 	}
-	sshCmd := exec.CommandContext(ctx, "ssh", "-T", "--", host, connectCommand(remoteBin))
+	sshCmd := openSSHTunnel(ctx, host, remoteBin)
 	sshIn, err := sshCmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -274,4 +321,10 @@ func decodeStatusResponse(line []byte) (*protocol.StatusResp, error) {
 		return nil, err
 	}
 	return &resp, nil
+}
+
+func writeProgress(output io.Writer, format string, args ...any) {
+	if output != nil {
+		fmt.Fprintf(output, "sudo-helper: "+format+"\n", args...)
+	}
 }

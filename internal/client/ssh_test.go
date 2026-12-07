@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,18 +102,24 @@ func TestRunOverStreamsExitCodesForSignerErrors(t *testing.T) {
 			defer cConn.Close()
 			go h.ServeConn(context.Background(), sConn)
 
+			var progress bytes.Buffer
 			code, runErr := RunOverStreams(cConn, cConn, RunOptions{
-				Host:    "mock-host",
-				KeyID:   "test-key",
-				Program: "/bin/echo",
-				Args:    []string{"hi"},
-				Signer:  stubSigner{err: tc.err},
+				Host:     "mock-host",
+				KeyID:    "test-key",
+				Program:  "/bin/echo",
+				Args:     []string{"hi"},
+				Signer:   stubSigner{err: tc.err},
+				Progress: &progress,
 			})
 			if runErr == nil {
 				t.Fatal("expected error from stubSigner")
 			}
 			if code != tc.wantCode {
 				t.Fatalf("expected exit code %d, got %d (err=%v)", tc.wantCode, code, runErr)
+			}
+			if !strings.Contains(progress.String(), "Waiting for local approval") ||
+				strings.Contains(progress.String(), "Sending the command") {
+				t.Fatalf("unexpected progress after rejected approval: %q", progress.String())
 			}
 		})
 	}

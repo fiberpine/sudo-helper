@@ -89,3 +89,39 @@ func TestIdleTrackerDoesNotExpireDuringActiveExec(t *testing.T) {
 		t.Fatal("idle tracker should expire after idle duration once execution ends")
 	}
 }
+
+func TestRepairPreservesExistingRegistrationAndPolicy(t *testing.T) {
+	existing := &Config{
+		ServerID:    "registered-server",
+		AllowedUser: "operator",
+		Clients:     map[string]ClientKey{"default": {PublicKeyB64: "registered-key"}},
+		Policy:      PolicyConfig{Mode: PolicyModeAllowlist},
+	}
+	options := InstallOptions{
+		Ensure:       true,
+		User:         "operator",
+		KeyID:        "default",
+		PublicKeyB64: "registered-key",
+		PolicyMode:   PolicyModeAllowSigned,
+	}
+	configuration, err := installConfiguration(options, existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configuration != existing {
+		t.Fatal("repair replaced the existing configuration")
+	}
+
+	options.PublicKeyB64 = "unregistered-key"
+	if _, err := installConfiguration(options, existing); err == nil {
+		t.Fatal("repair accepted a different registration")
+	}
+	options.Ensure = false
+	configuration, err = installConfiguration(options, existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configuration.Policy.Mode != PolicyModeAllowlist {
+		t.Fatal("explicit reinstall lost the existing policy")
+	}
+}

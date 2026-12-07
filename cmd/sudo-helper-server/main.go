@@ -61,6 +61,7 @@ func cmdInstall(args []string) {
 	pubkey := fs.String("pubkey", "", "Base64 PKIX ECDSA P-256 public key")
 	policyMode := fs.String("policy", server.PolicyModeAllowSigned, "Policy mode: allow_signed or allowlist")
 	startUp := fs.Bool("up", false, "Immediately start temporary daemon after install")
+	ensure := fs.Bool("ensure", false, "Preserve an existing installation and repair missing files")
 	ttl := fs.Duration("ttl", 4*time.Hour, "Daemon lifetime when --up is set")
 	idle := fs.Duration("idle", 1*time.Hour, "Daemon idle timeout when --up is set")
 	_ = fs.Parse(args)
@@ -69,35 +70,28 @@ func cmdInstall(args []string) {
 		*user = os.Getenv("SUDO_USER")
 	}
 
-	cfg, _, err := server.Install(server.InstallOptions{
+	options := server.InstallOptions{
 		InstallRoot:  server.DefaultInstallRoot,
 		User:         *user,
 		ServerID:     *serverID,
 		KeyID:        *keyID,
 		PublicKeyB64: *pubkey,
 		PolicyMode:   *policyMode,
-	})
+		Ensure:       *ensure,
+	}
+	if *startUp {
+		options.Start = &server.DaemonOptions{TTL: *ttl, Idle: *idle}
+	}
+
+	configuration, _, err := server.Install(options)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "install failed: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Installed sudo-helper-server to %s (server_id=%s, allowed_user=%s)\n",
-		server.DefaultInstallRoot, cfg.ServerID, cfg.AllowedUser)
-
+	fmt.Printf("sudo-helper-server ready in %s (server_id=%s, allowed_user=%s)\n",
+		server.DefaultInstallRoot, configuration.ServerID, configuration.AllowedUser)
 	if *startUp {
-		// Re-exec the installed root-owned binary for up so path check succeeds cleanly.
-		cmd := []string{server.DefaultBinPath, "up", "--ttl", ttl.String(), "--idle", idle.String()}
-		proc, err := os.StartProcess(server.DefaultBinPath, cmd, &os.ProcAttr{
-			Files: []*os.File{os.Stdin, os.Stdout, os.Stderr},
-		})
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "failed to launch installed binary for up: %v\n", err)
-			os.Exit(1)
-		}
-		state, err := proc.Wait()
-		if err != nil || !state.Success() {
-			os.Exit(1)
-		}
+		fmt.Println("sudo-helper-server is running")
 	}
 }
 

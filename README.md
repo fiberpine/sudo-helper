@@ -1,13 +1,14 @@
 # sudo-helper
 
-**Approve remote `sudo` commands from your laptop — zero password exposure, zero permanent `sudoers` edits.**
+**Approve remote `sudo` commands from your laptop without giving your agent a sudo password.**
 
-[![Go 1.24+](https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-stdlib%20only-2EA44F?style=flat-square)](go.mod)
-[![Client Platforms](https://img.shields.io/badge/Client-macOS%20%7C%20Linux%20%7C%20Windows-555555?style=flat-square)](#how-security-guarantees-work)
-[![Server Platform](https://img.shields.io/badge/Server-Linux%20x86__64%20%7C%20arm64-FCC624?style=flat-square&logo=linux&logoColor=black)](#quick-start)
-[![Out-of-Band Auth](https://img.shields.io/badge/Auth-Touch%20ID%20%7C%20OS%20Dialog-6E56CF?style=flat-square)](#protocol--execution-sequence)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+<p>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=flat-square&logo=go&logoColor=white" height="20" alt="Go 1.24+"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Dependencies-stdlib%20only-2EA44F?style=flat-square" height="20" alt="Zero Dependencies"></a>
+  <a href="#how-security-guarantees-work"><img src="https://img.shields.io/badge/Client-macOS%20%7C%20Linux%20%7C%20Windows-555555?style=flat-square" height="20" alt="Client Platforms"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Server-Linux%20x86__64%20%7C%20arm64-FCC624?style=flat-square&logo=linux&logoColor=black" height="20" alt="Server Platform"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" height="20" alt="License: MIT"></a>
+</p>
 
 `sudo-helper` lets AI coding agents (Claude Code, Codex, Antigravity, etc.) request privileged commands on remote Linux servers over SSH. Every execution requires out-of-band human review and cryptographic approval on your own device before the remote server runs anything.
 
@@ -15,17 +16,11 @@
 
 ---
 
-## Architecture
-
-![sudo-helper Architecture](docs/architecture.svg)
-
----
-
 ## Why `sudo-helper`?
 
-| Approach | Password never leaves Mac/PC | No `sudoers` / PAM edits | No permanent daemon | Per-command approval (WYSIWYS) | Cross-platform |
+| Approach | Agent never handles sudo password | No `sudoers` / PAM edits | No permanent daemon | Per-command approval (WYSIWYS) | Cross-platform |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Pass password / `askpass` over SSH | ❌ | ✅ | ✅ | ⚠️ Wrapper only | ⚠️ |
+| Give the agent the sudo password | ❌ | ✅ | ✅ | ⚠️ Wrapper only | ⚠️ |
 | `NOPASSWD` in `/etc/sudoers` | ✅ | ❌ | ✅ | ❌ | ✅ |
 | `Secretive` + `pam-ssh-agent` | ✅ | ❌ (PAM `.so`) | ✅ | ❌ (generic SSH auth) | ❌ (macOS only) |
 | **`sudo-helper`** | ✅ | ✅ | ✅ (`--ttl`) | ✅ | ✅ (macOS / Linux / Win) |
@@ -34,15 +29,16 @@
 
 ## Quick Start
 
-Use an SSH alias for a Linux host where you have sudo access.
+Use macOS or Linux and an SSH alias for a Linux host where you have sudo access.
 
-1. **Install the Agent Skill locally.** Run this from the project directory:
+1. **Install the prebuilt Skill.** Download the archive for your laptop from the [latest release](https://github.com/yuxiandu/sudo-helper/releases/latest). This example uses Apple silicon. Run these commands from the folder containing the download.
 
    ```sh
-   make install-skill
+   mkdir -p "$HOME/.agents/skills"
+   tar -xzf sudo-helper-skill-darwin-arm64.tar.gz -C "$HOME/.agents/skills"
    ```
 
-   This installs the Skill and its CLI to `~/.agents/skills/sudo-helper/` using the prebuilt files in `dist/`. If building from source, run `make build-skill` first. See [build and installation details](skills/sudo-helper/references/setup.md#install-the-local-skill).
+   The archive includes the Skill, local CLI, and binaries for both supported Linux server architectures. [Other Skill directories and source builds](skills/sudo-helper/references/setup.md#install-the-local-skill)
 
 2. **Set up the remote host.** Substitute your SSH alias and run this in your own local terminal:
 
@@ -50,7 +46,7 @@ Use an SSH alias for a Linux host where you have sudo access.
    "$HOME/.agents/skills/sudo-helper/bin/sudo-helper" setup my-server
    ```
 
-   One command installs and starts a missing server, starts a stopped server, or reports that it is already running. Enter the remote sudo password when SSH prompts. Run the same command after a reboot or when the session expires.
+   One command installs or repairs the server, starts a stopped server, or reports that it is already running. If the remote `sudo` prompt appears, enter the server password in this terminal. Run the same command after a reboot or when the session expires.
 
 ## Usage
 
@@ -58,7 +54,13 @@ Ask your coding agent to run a privileged command on the SSH host—for example:
 
 > “Use `sudo-helper` on `my-server` to run `/usr/bin/id -u`.”
 
-Inspect the exact command, host, working directory, and optional `stdin` preview in your local approval prompt, then approve with Touch ID on macOS (or your OS passphrase prompt). The agent receives only the command output and exit code. See [CLI examples and uninstall](skills/sudo-helper/references/setup.md) for more options.
+Inspect the exact command, host, working directory, and optional `stdin` preview in the local prompt. Approve each request with Touch ID or your platform's local authentication. When macOS first asks to let `sudo-helper-touchid` access its login Keychain item, it is asking for permission to unlock the local signing key. [Desktop approval and CLI examples](skills/sudo-helper/references/setup.md#desktop-approval)
+
+---
+
+## Architecture
+
+![sudo-helper Architecture](docs/architecture.svg)
 
 ---
 
@@ -106,11 +108,11 @@ sequenceDiagram
 
 ## How Security Guarantees Work
 
-1. **Zero Password Exposure**: The agent and local client never ask for, store, or transmit your server `sudo` password. When setup needs to install or start the daemon, enter the remote sudo password in your own interactive terminal.
-2. **No Permanent Privilege Persistence**: Does not edit `/etc/sudoers`, `/etc/pam.d/sudo`, or install a `systemd` service. When `--ttl` (default `4h`) or `--idle` (default `1h`) expires—or when you run `down`—the daemon exits and removes its Unix socket.
+1. **sudo authentication stays with the operator.** Enter the server password in your own terminal when remote `sudo` requests it. The encrypted SSH connection carries your input to that server. Daily command approval uses the local signing key.
+2. **Temporary daemon.** Setup installs only the files needed to manage the session. When `--ttl` (default `4h`) or `--idle` (default `1h`) expires, or when you run `down`, the daemon exits and removes its socket. Approved commands run as root and can make lasting changes.
 3. **Anti-TOCTOU Root Installation**: On first setup, the installer copies the upload into a root-owned staging directory, verifies its SHA-256 checksum, then installs and starts the server. Normal SSH users and remote agents cannot replace or modify `/opt/sudo-helper/bin/sudo-helper-server` or `/opt/sudo-helper/etc/config.json`.
 4. **Out-of-Band Human Approval**: Approvals never read from `stdin`, preventing an agent from piping `yes` or a passphrase into the CLI.
-   - **macOS**: Uses `sudo-helper-touchid` (`CommandReviewPanel` `NSPanel` + `NSGridView` inspecting host, working directory, command, and `stdin` preview, followed by `LAContext` Touch ID & Login Keychain unlock—ad-hoc signed with Hardened Runtime, no `.app` bundle or Apple Developer certificate required).
+   - **macOS**: The hardened native helper shows the host, working directory, command and input preview. After local authentication, it unlocks the key in its own process and returns the signature for the reviewed request.
    - **Linux**: Uses `pinentry`, `zenity`, `kdialog`, or direct `/dev/tty` fallback.
    - **Windows**: Uses a top-most Windows Forms modal dialog (`System.Windows.Forms`).
 5. **What You See Is What You Sign (WYSIWYS)**: The signature covers `{ v, server_id, key_id, nonce, expires_at, program, args, cwd, stdin_sha256 }`. Changing a single argument, forwarding a signature to a different server, or replaying a captured message fails verification.

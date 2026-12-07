@@ -3,10 +3,14 @@
 package signer
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/yuxiandu/sudo-helper/pkg/crypto"
+	"github.com/yuxiandu/sudo-helper/pkg/protocol"
 )
 
 func TestNewDarwinReviewFieldsAndUTF8Truncation(t *testing.T) {
@@ -66,5 +70,86 @@ func TestNewDarwinReviewNonUTF8Stdin(t *testing.T) {
 	}
 	if review.StdinNote != "Non-UTF-8 input" {
 		t.Fatalf("unexpected StdinNote %q", review.StdinNote)
+	}
+}
+
+func TestDarwinApprovalBindsReviewToCanonicalPayload(t *testing.T) {
+	standardInput := []byte("reviewed input\n")
+	payload := protocol.SignPayload{
+		V:           protocol.ProtocolVersion,
+		ServerID:    "registered-server",
+		KeyID:       "default",
+		Nonce:       base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		ExpiresAt:   1700000000,
+		Program:     "/usr/bin/sha256sum",
+		Args:        []string{"--tag"},
+		Cwd:         "/srv/app",
+		StdinSHA256: crypto.SHA256Hex(standardInput),
+	}
+	canonicalPayload, err := protocol.CanonicalSignBytes(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := darwinSigningInput{
+		Host:          "example-host",
+		Payload:       canonicalPayload,
+		StandardInput: standardInput,
+	}
+	encodedInput, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	displayJSON, err := DarwinApprovalDisplay(encodedInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var display darwinApprovalDisplay
+	if err := json.Unmarshal(displayJSON, &display); err != nil {
+		t.Fatal(err)
+	}
+	if display.Account != payload.KeyID || display.Review.Command != "/usr/bin/sha256sum --tag" ||
+		display.Review.Cwd != payload.Cwd || display.Review.StdinPreview != string(standardInput) {
+		t.Fatalf("review does not match signed request: %+v", display.Review)
+	}
+
+	key, err := crypto.GenerateP256Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wrappingSecret = "test wrapping secret"
+	encryptedKey, err := crypto.EncryptPrivateKey(payload.KeyID, key, wrappingSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := parseDarwinSigningRequest(encodedInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := request.sign(encryptedKey, []byte(wrappingSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := crypto.VerifyPayload(&key.PublicKey, canonicalPayload, signature); err != nil {
+		t.Fatalf("signature differs from server payload: %v", err)
+	}
+
+	input.StandardInput = []byte("unreviewed input")
+	mismatchedInput, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DarwinApprovalDisplay(mismatchedInput); err == nil {
+		t.Fatal("review accepted standard input with a different digest")
+	}
+
+	input.StandardInput = standardInput
+	input.Payload = append(append([]byte(nil), canonicalPayload...), ' ')
+	noncanonicalInput, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DarwinApprovalDisplay(noncanonicalInput); err == nil {
+		t.Fatal("review accepted noncanonical signing bytes")
 	}
 }
