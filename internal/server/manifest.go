@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yuxiandu/sudo-helper/pkg/crypto"
+	"github.com/yxd0379/sudo-helper/pkg/crypto"
 )
 
 // InstallOptions configures installation into /opt/sudo-helper/.

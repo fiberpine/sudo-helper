@@ -16,8 +16,8 @@ import (
 	"errors"
 	"unsafe"
 
-	"github.com/yuxiandu/sudo-helper/internal/client/signer"
-	"github.com/yuxiandu/sudo-helper/pkg/crypto"
+	"github.com/yxd0379/sudo-helper/internal/client/signer"
+	"github.com/yxd0379/sudo-helper/pkg/crypto"
 )
 
 const (

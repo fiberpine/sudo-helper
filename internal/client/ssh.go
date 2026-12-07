@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuxiandu/sudo-helper/internal/client/signer"
-	"github.com/yuxiandu/sudo-helper/pkg/crypto"
-	"github.com/yuxiandu/sudo-helper/pkg/protocol"
+	"github.com/yxd0379/sudo-helper/internal/client/signer"
+	"github.com/yxd0379/sudo-helper/pkg/crypto"
+	"github.com/yxd0379/sudo-helper/pkg/protocol"
 )
 
 // DefaultRemoteServerBin is the fixed root-owned server path on Linux hosts.

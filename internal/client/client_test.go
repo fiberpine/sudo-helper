@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yuxiandu/sudo-helper/internal/client/signer"
-	"github.com/yuxiandu/sudo-helper/internal/server"
-	"github.com/yuxiandu/sudo-helper/pkg/crypto"
+	"github.com/yxd0379/sudo-helper/internal/client/signer"
+	"github.com/yxd0379/sudo-helper/internal/server"
+	"github.com/yxd0379/sudo-helper/pkg/crypto"
 )
 
 func TestRunOverStreamsEndToEnd(t *testing.T) {

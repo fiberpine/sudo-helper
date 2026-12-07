@@ -31,7 +31,7 @@
 
 Use macOS or Linux and an SSH alias for a Linux host where you have sudo access.
 
-1. **Install the prebuilt Skill.** Download the archive for your laptop from the [latest release](https://github.com/yuxiandu/sudo-helper/releases/latest). This example uses Apple silicon. Run these commands from the folder containing the download.
+1. **Install the prebuilt Skill.** Download the archive for your laptop from the [latest release](https://github.com/yxd0379/sudo-helper/releases/latest). This example uses Apple silicon. Run these commands from the folder containing the download.
 
    ```sh
    mkdir -p "$HOME/.agents/skills"

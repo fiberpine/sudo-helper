@@ -1,3 +1,3 @@
-module github.com/yuxiandu/sudo-helper
+module github.com/yxd0379/sudo-helper
 
 go 1.24

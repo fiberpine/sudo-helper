@@ -12,8 +12,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/yuxiandu/sudo-helper/pkg/crypto"
-	"github.com/yuxiandu/sudo-helper/pkg/protocol"
+	"github.com/yxd0379/sudo-helper/pkg/crypto"
+	"github.com/yxd0379/sudo-helper/pkg/protocol"
 )
 
 // The request carries raw input and the exact canonical bytes accepted by the server.

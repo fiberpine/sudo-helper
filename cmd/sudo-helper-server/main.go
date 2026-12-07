@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/yuxiandu/sudo-helper/internal/server"
+	"github.com/yxd0379/sudo-helper/internal/server"
 )
 
 func main() {

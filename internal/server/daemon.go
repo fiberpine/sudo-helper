@@ -19,8 +19,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yuxiandu/sudo-helper/pkg/crypto"
-	"github.com/yuxiandu/sudo-helper/pkg/protocol"
+	"github.com/yxd0379/sudo-helper/pkg/crypto"
+	"github.com/yxd0379/sudo-helper/pkg/protocol"
 )
 
 const challengeReadTimeout = 70 * time.Second

@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yuxiandu/sudo-helper/pkg/protocol"
+	"github.com/yxd0379/sudo-helper/pkg/protocol"
 )
 
 const (
