@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 396" width="780" height="315" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <filter id="node-shadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.05"/>
+    </filter>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6366F1"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+  </defs>
+
+  <!-- Solid White Background -->
+  <rect x="0" y="0" width="980" height="396" fill="#FFFFFF"/>
+
+  <!-- ==================== FAR LEFT: HUMAN (centered at y=200) ==================== -->
+  <rect x="20" y="177" width="112" height="46" rx="23" fill="#FFFFFF" stroke="#475569" stroke-width="1.6" filter="url(#node-shadow)"/>
+  <circle cx="46" cy="194" r="4.5" fill="#334155"/>
+  <path d="M 37 209 C 37 202 55 202 55 209" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round"/>
+  <text x="90" y="204" font-size="13" font-weight="700" fill="#0F172A" text-anchor="middle">Human</text>
+
+  <!-- ==================== CENTER-LEFT: LOCAL (x=176..486, y=24..372) ==================== -->
+  <rect x="176" y="24" width="310" height="348" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <text x="200" y="48" font-size="12" font-weight="700" fill="#334155" letter-spacing="0.7">LOCAL</text>
+  <rect x="350" y="33" width="114" height="20" rx="10" fill="#F1F5F9"/>
+  <text x="407" y="46.5" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">macOS / Linux / Win</text>
+  <line x1="176" y1="60" x2="486" y2="60" stroke="#F1F5F9" stroke-width="1"/>
+
+  <!-- 1. AI Agent (y=74..120, center y=97) -->
+  <rect x="200" y="74" width="262" height="46" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.5" filter="url(#node-shadow)"/>
+  <path d="M 284 89 L 286 95 L 292 97 L 286 99 L 284 105 L 282 99 L 276 97 L 282 95 Z" fill="#D97706"/>
+  <text x="336" y="102" font-size="13.5" font-weight="700" fill="#92400E" text-anchor="middle">AI Agent</text>
+
+  <!-- Fan-out lines from AI Agent to Skills -->
+  <line x1="331" y1="120" x2="331" y2="150" stroke="#94A3B8" stroke-width="1.5"/>
+  <line x1="228" y1="150" x2="394" y2="150" stroke="#94A3B8" stroke-width="1.5"/>
+  <line x1="228" y1="150" x2="228" y2="184" stroke="#94A3B8" stroke-width="1.5"/>
+  <line x1="292" y1="150" x2="292" y2="184" stroke="#94A3B8" stroke-width="1.5"/>
+  <line x1="394" y1="150" x2="394" y2="179" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
+
+  <!-- 2. Agent Skills Row -->
+  <rect x="200" y="186" width="56" height="44" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="228" y="212" font-size="10.5" fill="#64748B" text-anchor="middle">Skill A</text>
+
+  <rect x="264" y="186" width="56" height="44" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="292" y="212" font-size="10.5" fill="#64748B" text-anchor="middle">Skill B</text>
+
+  <!-- Highlighted Skill: sudo-helper (y=182..238, middle y=210) -->
+  <rect x="330" y="182" width="132" height="56" rx="10" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.8" filter="url(#node-shadow)"/>
+  <rect x="340" y="194" width="15" height="13" rx="2.5" fill="none" stroke="#1D4ED8" stroke-width="1.4"/>
+  <path d="M 343.5 198 L 346.5 200.5 L 343.5 203 M 348.5 203 H 352" fill="none" stroke="#1D4ED8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="406" y="205" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="12" font-weight="700" fill="#1E3A8A" text-anchor="middle">sudo-helper</text>
+  <text x="396" y="224" font-size="10" font-weight="500" fill="#1D4ED8" text-anchor="middle">Skill + CLI</text>
+
+  <!-- 3. Out-of-Band Signer (y=294..350, 56px gap) -->
+  <line x1="396" y1="242" x2="396" y2="290" stroke="#6366F1" stroke-width="1.8" marker-start="url(#arrow-indigo)" marker-end="url(#arrow-indigo)"/>
+  <rect x="373" y="256" width="46" height="20" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.1"/>
+  <text x="396" y="269.5" font-size="10" font-weight="600" fill="#4338CA" text-anchor="middle">Sign</text>
+
+  <rect x="200" y="294" width="262" height="56" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5" filter="url(#node-shadow)"/>
+  <!-- Shield + checkmark icon (cleanly aligned with Auth Prompt row) -->
+  <path d="M 284 306 L 290 308 V 313 C 290 317 287.5 319.5 284 321 C 280.5 319.5 278 317 278 313 V 308 Z" fill="none" stroke="#4F46E5" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M 281.5 313.5 L 283.3 315.3 L 286.8 311.5" fill="none" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="342" y="318" font-size="13" font-weight="700" fill="#312E81" text-anchor="middle">Auth Prompt</text>
+  <text x="331" y="337" font-size="10.5" fill="#4338CA" text-anchor="middle">macOS Touch ID · Win/Linux Prompt</text>
+
+  <!-- Human <-> LOCAL Smooth Rounded Symmetrical Arms -->
+  <path d="M 76 177 V 111 Q 76 97 90 97 H 196" fill="none" stroke="#D97706" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+  <rect x="104" y="86" width="52" height="22" rx="11" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.3" filter="url(#node-shadow)"/>
+  <text x="130" y="101" font-size="10.5" font-weight="600" fill="#B45309" text-anchor="middle">Prompt</text>
+
+  <path d="M 76 223 V 308 Q 76 322 90 322 H 196" fill="none" stroke="#6366F1" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <rect x="101" y="311" width="58" height="22" rx="11" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.3" filter="url(#node-shadow)"/>
+  <text x="130" y="326" font-size="10.5" font-weight="600" fill="#4338CA" text-anchor="middle">Approve</text>
+
+  <!-- ==================== RIGHT: REMOTE (x=564..960, y=24..262, pure components only) ==================== -->
+  <rect x="564" y="24" width="396" height="238" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <text x="588" y="48" font-size="12" font-weight="700" fill="#334155" letter-spacing="0.7">REMOTE</text>
+  <rect x="856" y="33" width="80" height="20" rx="10" fill="#F1F5F9"/>
+  <text x="896" y="46.5" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">Linux Server</text>
+  <line x1="564" y1="60" x2="960" y2="60" stroke="#F1F5F9" stroke-width="1"/>
+
+  <!-- 1. server daemon (y=74..122, Green Box 1: ROOT) -->
+  <rect x="588" y="74" width="348" height="48" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" filter="url(#node-shadow)"/>
+  <rect x="604" y="86" width="16" height="10" rx="2" fill="none" stroke="#059669" stroke-width="1.4"/>
+  <rect x="604" y="99" width="16" height="10" rx="2" fill="none" stroke="#059669" stroke-width="1.4"/>
+  <circle cx="608" cy="91" r="1" fill="#059669"/>
+  <circle cx="608" cy="104" r="1" fill="#059669"/>
+
+  <rect x="880" y="82" width="46" height="18" rx="9" fill="#059669"/>
+  <text x="903" y="95" font-size="9.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">ROOT</text>
+  <text x="752" y="95" font-size="13.5" font-weight="700" fill="#064E3B" text-anchor="middle">server daemon</text>
+  <text x="752" y="113" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#047857" text-anchor="middle">sudo-helper-server (Parent)</text>
+
+  <!-- 2 & 3 Side-by-side aligned row (y=182..238, middle y=210 aligned with sudo-helper!) -->
+  <line x1="668" y1="178" x2="668" y2="126" stroke="#059669" stroke-width="1.8" marker-start="url(#arrow-emerald)" marker-end="url(#arrow-emerald)"/>
+  <rect x="628" y="142" width="80" height="20" rx="10" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="1.1"/>
+  <text x="668" y="155.5" font-size="10" font-weight="600" fill="#047857" text-anchor="middle">Unix Socket</text>
+
+  <rect x="588" y="182" width="160" height="56" rx="10" fill="#F8FAFC" stroke="#64748B" stroke-width="1.5" filter="url(#node-shadow)"/>
+  <path d="M 600 198 H 610 L 607 195 M 610 204 H 600 L 603 207" fill="none" stroke="#475569" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="676" y="206" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="middle">connect Process</text>
+  <text x="668" y="224" font-size="10" fill="#475569" text-anchor="middle">Unprivileged User</text>
+
+  <!-- Right: execve Child -->
+  <line x1="852" y1="122" x2="852" y2="178" stroke="#059669" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <rect x="814" y="142" width="76" height="20" rx="10" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="1.1"/>
+  <text x="852" y="155.5" font-size="10" font-weight="600" fill="#047857" text-anchor="middle">spawn child</text>
+
+  <rect x="768" y="182" width="168" height="56" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" filter="url(#node-shadow)"/>
+  <polygon points="779,196 779,206 787,201" fill="#059669"/>
+  <rect x="884" y="189" width="44" height="16" rx="8" fill="#059669"/>
+  <text x="906" y="200.5" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle">ROOT</text>
+  <text x="836" y="206" font-size="12.5" font-weight="700" fill="#064E3B" text-anchor="middle">execve Child</text>
+  <text x="852" y="225" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#047857" text-anchor="middle">execve(program, argv)</text>
+
+  <!-- ==================== CENTER: SSH (100% straight horizontal line y=210) ==================== -->
+  <line x1="466" y1="210" x2="491" y2="210" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrow-slate)"/>
+  <rect x="493" y="195" width="64" height="30" rx="15" fill="#F1F5F9" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 3" filter="url(#node-shadow)"/>
+  <rect x="504" y="208" width="9" height="7" rx="1.5" fill="none" stroke="#334155" stroke-width="1.3"/>
+  <path d="M 506 208 V 205.5 A 2.5 2.5 0 0 1 511 205.5 V 208" fill="none" stroke="#334155" stroke-width="1.3"/>
+  <text x="534" y="214" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">SSH</text>
+  <line x1="559" y1="210" x2="584" y2="210" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
+</svg>
