@@ -51,8 +51,8 @@ func TestNewDarwinReviewFieldsAndUTF8Truncation(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("json.Unmarshal: %v", err)
 	}
-	if _, ok := decoded["cwd"].(string); !ok {
-		t.Fatalf("expected non-omitempty string cwd field in JSON, got %#v", decoded["cwd"])
+	if decoded["cwd"] != "/" {
+		t.Fatalf("expected the resolved default working directory in the review, got %#v", decoded["cwd"])
 	}
 }
 

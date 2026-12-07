@@ -64,9 +64,7 @@ func FormatSummary(req ApprovalRequest) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Host:    %s (server_id: %s)\n", req.Host, req.ServerID)
 	fmt.Fprintf(&b, "Key ID:  %s\n", req.KeyID)
-	if req.Cwd != "" {
-		fmt.Fprintf(&b, "Cwd:     %s\n", req.Cwd)
-	}
+	fmt.Fprintf(&b, "Cwd:     %s\n", protocol.EffectiveWorkingDirectory(req.Cwd))
 	fmt.Fprintf(&b, "Command: %s\n", protocol.FormatCommand(req.Program, req.Args))
 	if len(req.StdinBytes) > 0 {
 		fmt.Fprintf(&b, "Stdin:   %d bytes (sha256: %s)\n", len(req.StdinBytes), req.StdinSHA256[:16]+"...")

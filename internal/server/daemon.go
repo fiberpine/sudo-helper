@@ -369,7 +369,7 @@ func startDaemon(installRoot string, ttl, idle time.Duration) (string, error) {
 		"--idle", idle.String(),
 	}
 	proc, err := os.StartProcess(binPath, args, &os.ProcAttr{
-		Dir:   "/",
+		Dir:   protocol.DefaultWorkingDirectory,
 		Env:   []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 		Files: []*os.File{devNull, devNull, devNull, wPipe, lock},
 		Sys: &syscall.SysProcAttr{

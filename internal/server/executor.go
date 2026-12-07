@@ -28,7 +28,7 @@ func Execute(ctx context.Context, request *protocol.HelloReq, stdinData []byte, 
 		"TERM=xterm-256color",
 		"HOME=/root",
 	}
-	command.Dir = request.Cwd
+	command.Dir = protocol.EffectiveWorkingDirectory(request.Cwd)
 	if len(stdinData) > 0 {
 		command.Stdin = bytes.NewReader(stdinData)
 	}

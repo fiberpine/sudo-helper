@@ -222,14 +222,14 @@ static NSView *reviewGrid(NSDictionary *request, CGFloat width) {
     const CGFloat gap = 20;
     CGFloat left = floor((width - gap) / 2);
     CGFloat right = width - gap - left;
-    NSString *cwd = request[@"cwd"];
+    NSString *workingDirectory = request[@"cwd"];
     NSString *keyID = reviewString(request[@"key_id"]);
     BOOL showKey = keyID.length > 0 && ![keyID isEqualToString:@"default"];
     NSGridView *grid = [NSGridView gridViewWithViews:@[
         @[reviewMetadata(reviewLabel(@"SSH Host", @"SSH 主机"), request[@"host"], left),
           reviewMetadata(reviewLabel(@"Server ID", @"服务器 ID"), request[@"server_id"], right)],
         @[reviewMetadata(reviewLabel(@"Working Directory", @"工作目录"),
-            cwd.length > 0 ? cwd : reviewLabel(@"Server default", @"服务器默认目录"), showKey ? left : width),
+            workingDirectory, showKey ? left : width),
           showKey ? reviewMetadata(reviewLabel(@"Key ID", @"密钥 ID"), keyID, right) : NSGridCell.emptyContentView],
     ]];
     grid.columnSpacing = gap;

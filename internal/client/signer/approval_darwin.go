@@ -171,12 +171,10 @@ func newDarwinReview(req ApprovalRequest) darwinReview {
 		Host:       reviewValue(req.Host),
 		ServerID:   reviewValue(req.ServerID),
 		KeyID:      reviewValue(req.KeyID),
+		Cwd:        reviewValue(protocol.EffectiveWorkingDirectory(req.Cwd)),
 		Program:    reviewCommandWord(req.Program),
 		Args:       make([]string, 0, len(req.Args)),
 		StdinBytes: len(req.StdinBytes),
-	}
-	if req.Cwd != "" {
-		review.Cwd = reviewValue(req.Cwd)
 	}
 	for _, arg := range req.Args {
 		review.Args = append(review.Args, reviewCommandWord(arg))

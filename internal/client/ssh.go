@@ -155,7 +155,7 @@ func runOverStreams(r io.Reader, w io.Writer, opts RunOptions, onChallenge func(
 		KeyID:       opts.KeyID,
 		Program:     opts.Program,
 		Args:        args,
-		Cwd:         opts.Cwd,
+		Cwd:         protocol.EffectiveWorkingDirectory(opts.Cwd),
 		StdinSHA256: stdinSHA,
 	}
 	if err := writer.Write(hello); err != nil {
@@ -192,7 +192,7 @@ func runOverStreams(r io.Reader, w io.Writer, opts RunOptions, onChallenge func(
 		ExpiresAt:   ch.ExpiresAt,
 		Program:     opts.Program,
 		Args:        args,
-		Cwd:         opts.Cwd,
+		Cwd:         hello.Cwd,
 		StdinSHA256: stdinSHA,
 	})
 	if err != nil {
@@ -208,7 +208,7 @@ func runOverStreams(r io.Reader, w io.Writer, opts RunOptions, onChallenge func(
 		KeyID:       opts.KeyID,
 		Program:     opts.Program,
 		Args:        args,
-		Cwd:         opts.Cwd,
+		Cwd:         hello.Cwd,
 		StdinBytes:  opts.Stdin,
 		StdinSHA256: stdinSHA,
 	}, signBytes)

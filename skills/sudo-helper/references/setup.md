@@ -42,6 +42,8 @@ The CLI reports when it is connecting, waiting for local approval, and sending t
 "$skill_dir/bin/sudo-helper" status "$ssh_host"
 ```
 
+Commands start in the remote filesystem root (`/`) by default. Place `--cwd /absolute/path` before the SSH alias to use a different working directory.
+
 Place `--stdin` before the SSH alias to pass input to the command.
 
 ```sh

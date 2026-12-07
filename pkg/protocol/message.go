@@ -12,6 +12,9 @@ const (
 	// ProtocolVersion is the wire protocol version between client and server.
 	ProtocolVersion = 1
 
+	// DefaultWorkingDirectory is the remote directory when the caller omits cwd.
+	DefaultWorkingDirectory = "/"
+
 	// MaxStdinBytes caps buffered stdin sent with a signed execution request (1 MiB).
 	MaxStdinBytes = 1 << 20
 
@@ -107,6 +110,14 @@ type StatusResp struct {
 	ExpiresAt  int64  `json:"expires_at"`
 	IdleUntil  int64  `json:"idle_until"`
 	SocketPath string `json:"socket_path"`
+}
+
+// EffectiveWorkingDirectory returns the directory where the command starts.
+func EffectiveWorkingDirectory(requestedDirectory string) string {
+	if requestedDirectory == "" {
+		return DefaultWorkingDirectory
+	}
+	return requestedDirectory
 }
 
 // ValidateHello validates incoming request fields and normalizes Args.

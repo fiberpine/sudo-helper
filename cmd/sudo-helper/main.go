@@ -238,7 +238,7 @@ func setup(ctx context.Context, host, keyID string, ttl time.Duration) error {
 func cmdRun(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	keyID := fs.String("key-id", "default", "Client key identifier")
-	cwd := fs.String("cwd", "", "Remote working directory (absolute path)")
+	cwd := fs.String("cwd", protocol.DefaultWorkingDirectory, "Remote working directory (absolute path)")
 	remoteBin := fs.String("remote-bin", client.DefaultRemoteServerBin, "Remote sudo-helper-server path")
 	passStdin := fs.Bool("stdin", false, "Read stdin (up to 1 MiB) and bind its SHA-256 into signature")
 	_ = fs.Parse(args)

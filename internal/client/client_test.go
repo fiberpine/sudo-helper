@@ -56,37 +56,67 @@ func TestRunOverStreamsEndToEnd(t *testing.T) {
 		t.Fatalf("NewHandler: %v", err)
 	}
 
-	cConn, sConn := net.Pipe()
-	defer cConn.Close()
-	go h.ServeConn(context.Background(), sConn)
-
-	var outBuf, errBuf bytes.Buffer
-	mockSigner := &signer.KeystoreSigner{
-		PromptFunc: func(req signer.ApprovalRequest) (string, error) {
-			if req.ServerID != "mock-node" {
-				t.Fatalf("unexpected server_id %q", req.ServerID)
-			}
-			return "pass123", nil
+	cases := []struct {
+		name       string
+		program    string
+		args       []string
+		directory  string
+		wantCwd    string
+		wantOutput string
+	}{
+		{
+			name:       "explicit directory",
+			program:    "/bin/echo",
+			args:       []string{"hello", "sudo-helper"},
+			directory:  "/tmp",
+			wantCwd:    "/tmp",
+			wantOutput: "hello sudo-helper",
+		},
+		{
+			name:       "default directory",
+			program:    "/bin/pwd",
+			wantCwd:    "/",
+			wantOutput: "/",
 		},
 	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			clientConn, serverConn := net.Pipe()
+			defer clientConn.Close()
+			go h.ServeConn(context.Background(), serverConn)
 
-	code, err := RunOverStreams(cConn, cConn, RunOptions{
-		Host:    "mock-host",
-		KeyID:   "test-key",
-		Program: "/bin/echo",
-		Args:    []string{"hello", "sudo-helper"},
-		Cwd:     "/tmp",
-		Stdout:  &outBuf,
-		Stderr:  &errBuf,
-		Signer:  mockSigner,
-	})
-	if err != nil {
-		t.Fatalf("RunOverStreams failed: %v", err)
-	}
-	if code != 0 {
-		t.Fatalf("expected exit 0, got %d (stderr: %s)", code, errBuf.String())
-	}
-	if strings.TrimSpace(outBuf.String()) != "hello sudo-helper" {
-		t.Fatalf("unexpected stdout %q", outBuf.String())
+			var stdout, stderr bytes.Buffer
+			mockSigner := &signer.KeystoreSigner{
+				PromptFunc: func(request signer.ApprovalRequest) (string, error) {
+					if request.ServerID != "mock-node" {
+						t.Fatalf("unexpected server_id %q", request.ServerID)
+					}
+					if request.Cwd != testCase.wantCwd {
+						t.Fatalf("approval directory = %q, want %q", request.Cwd, testCase.wantCwd)
+					}
+					return "pass123", nil
+				},
+			}
+
+			exitCode, err := RunOverStreams(clientConn, clientConn, RunOptions{
+				Host:    "mock-host",
+				KeyID:   "test-key",
+				Program: testCase.program,
+				Args:    testCase.args,
+				Cwd:     testCase.directory,
+				Stdout:  &stdout,
+				Stderr:  &stderr,
+				Signer:  mockSigner,
+			})
+			if err != nil {
+				t.Fatalf("RunOverStreams failed: %v", err)
+			}
+			if exitCode != 0 {
+				t.Fatalf("expected exit 0, got %d (stderr: %s)", exitCode, stderr.String())
+			}
+			if output := strings.TrimSpace(stdout.String()); output != testCase.wantOutput {
+				t.Fatalf("command output = %q, want %q", output, testCase.wantOutput)
+			}
+		})
 	}
 }
