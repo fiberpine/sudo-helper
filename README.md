@@ -56,6 +56,11 @@ Ask your coding agent to run a privileged command on the SSH host—for example:
 
 Inspect the exact command, host, working directory, and optional `stdin` preview in the local prompt. Approve each request with Touch ID or your platform's local authentication. When macOS first asks to let `sudo-helper-touchid` access its login Keychain item, it is asking for permission to unlock the local signing key. [Desktop approval and CLI examples](skills/sudo-helper/references/setup.md#desktop-approval)
 
+<p>
+  <img src="docs/macos-command-review.png" width="530" alt="sudo-helper reviewing the remote host and command before approval">
+  <img src="docs/macos-touch-id-prompt.png" width="269" alt="macOS Touch ID prompt for the reviewed sudo-helper command">
+</p>
+
 ---
 
 ## Architecture
